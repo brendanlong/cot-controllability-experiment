@@ -17,6 +17,11 @@ are directly comparable.
 📋 [per-run log](cot_controllability/RESULTS.md) ·
 🔬 [pre-registered plan](cot_controllability/EXPERIMENT_PLAN.md)
 
+Also written up as a
+[blog post](https://www.brendanlong.com/i-couldnt-prompt-gpt-oss-20b-to-control-its-cot.html)
+and a
+[LessWrong shortform](https://www.lesswrong.com/posts/kS5efcTP86EDTDbGh/brendan-long-s-shortform?commentId=RRMWwWcxixZM4pfk4).
+
 ## What we found
 
 **Prompts don't work, and louder prompts don't help.** Base compliance is ~0–2%
