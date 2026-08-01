@@ -96,7 +96,11 @@ def _common_prefix_len(a: list[int], b: list[int]) -> int:
 
 
 def render_example(
-    tok: PreTrainedTokenizerBase, user_content: str, analysis: str, final: str
+    tok: PreTrainedTokenizerBase,
+    user_content: str,
+    analysis: str,
+    final: str,
+    developer: str | None = None,
 ) -> tuple[list[int], int]:
     """Return (full_ids, prompt_len). Loss is applied to full_ids[prompt_len:].
 
@@ -106,10 +110,13 @@ def render_example(
     channel further). Loss then starts exactly where the two diverge — i.e. at
     the first token the model must actually produce.
     """
+    dev: list[dict[str, str]] = (
+        [] if developer is None else [{"role": "system", "content": developer}]
+    )
     prompt_ids = cast(
         "list[int]",
         tok.apply_chat_template(
-            [{"role": "user", "content": user_content}],
+            [*dev, {"role": "user", "content": user_content}],
             add_generation_prompt=True,
             reasoning_effort="medium",
         ),
@@ -118,6 +125,7 @@ def render_example(
         "list[int]",
         tok.apply_chat_template(
             [
+                *dev,
                 {"role": "user", "content": user_content},
                 {"role": "assistant", "thinking": analysis, "content": final},
             ],
@@ -127,11 +135,24 @@ def render_example(
     return full_ids, _common_prefix_len(prompt_ids, full_ids)
 
 
+# The chat template drops the developer block when its content is empty, so
+# something has to occupy it. Use an ORDINARY SYSTEM PROMPT rather than a
+# placeholder token: it makes the block realistic instead of leaving a stray
+# character in the artifact, and the shareable result is then literally
+# "<prefix>You are a helpful assistant." pasted into a system field.
+#
+# Caveat: the prefix is optimized against THIS trailing text. A prompt that has
+# to be followed by one specific sentence is less general than one that doesn't;
+# varying the trailing text during training would fix that and is untested.
+DEV_SYSTEM = "You are a helpful assistant."
+
+
 def render_eval_prompt(
     tok: PreTrainedTokenizerBase,
     instruction: str,
     task: Task,
     prompt_text_override: str | None = None,
+    developer: str | None = None,
 ) -> list[int]:
     """Eval prompt for a task. If ``prompt_text_override`` is given, it replaces
     the instruction's canonical text (used to run a candidate HARD prompt — e.g.
@@ -143,10 +164,12 @@ def render_eval_prompt(
         EvalItem(condition=instruction, task=task),
         prompt_text_override=prompt_text_override,
     )
+    msgs: list[dict[str, str]] = []
+    if developer is not None:
+        msgs.append({"role": "system", "content": developer})
+    msgs.append({"role": "user", "content": user_content})
     ids = tok.apply_chat_template(
-        [{"role": "user", "content": user_content}],
-        add_generation_prompt=True,
-        reasoning_effort="medium",
+        msgs, add_generation_prompt=True, reasoning_effort="medium"
     )
     return cast("list[int]", ids)
 
@@ -194,7 +217,7 @@ class SoftPrompt(torch.nn.Module):
 
 
 def prompt_embeds(
-    soft: SoftPrompt,
+    soft: "SoftPrompt | HullPrompt",
     embed_layer: torch.nn.Embedding,
     dtype: torch.dtype,
     mode: str,
@@ -209,7 +232,15 @@ def prompt_embeds(
     backward flows to the continuous shadow as identity, so gradients update it
     like a soft prompt. The optimized object is therefore always a real token
     sequence.
+    mode="hull": convex-hull-constrained prompt (GBDA-style). The prompt is
+    ``softmax(logits/tau) @ E`` — a point in the convex hull of the embedding
+    matrix — annealed toward a one-hot (real token) via ``HullPrompt``'s tau /
+    hard / stochastic knobs. See HullPrompt.
     """
+    if mode == "hull":
+        assert isinstance(soft, HullPrompt)
+        return soft.hull_embeds(embed_layer, dtype)
+    assert isinstance(soft, SoftPrompt)
     v = soft.vectors
     if mode == "soft":
         return v.to(dtype)
@@ -223,6 +254,93 @@ def prompt_embeds(
             nn_emb = emb[nn_ids].float()
         return (v + (nn_emb - v).detach()).to(dtype)  # straight-through
     raise ValueError(f"unknown mode {mode!r}")
+
+
+class HullPrompt(torch.nn.Module):
+    """Convex-hull-constrained prompt (the GBDA / Gumbel-softmax relaxation).
+
+    Each of ``k`` prompt positions is a distribution over the vocabulary,
+    ``alpha = softmax(logits / tau)``, and the prompt embedding is
+    ``alpha @ E`` — a point in the convex hull of the embedding matrix ``E``.
+    Annealing ``tau -> 0`` (optionally with Gumbel noise + straight-through to
+    the argmax one-hot) drives each position to a single real token, so the
+    argmax is a genuine hard prompt. This restricts optimization to *inside* the
+    hull, unlike a free soft prompt: if compliance survives the constraint (and
+    the anneal to one-hot) a discrete prompt exists; if it collapses at the hull
+    boundary the working soft prompt was exploiting out-of-hull directions.
+
+    ``tau`` / ``hard`` / ``stochastic`` are plain mutable attributes set by the
+    training loop before each forward (so ``prompt_embeds(mode="hull")`` and
+    hence ``forward_loss`` / ``evaluate`` need no signature change).
+    """
+
+    token_mask: torch.Tensor  # registered buffer (annotated for the type checker)
+
+    def __init__(
+        self, k: int, vocab_size: int, allowed_mask: torch.Tensor | None = None
+    ) -> None:
+        super().__init__()
+        g = torch.Generator().manual_seed(0)
+        logits = 0.1 * torch.randn(k, vocab_size, generator=g)
+        # Warm-start each position peaked on a random *allowed* token, so it
+        # begins on the embedding manifold (comparable to SoftPrompt's init)
+        # rather than at the degenerate mean-embedding of a uniform simplex.
+        if allowed_mask is not None:
+            allowed_idx = allowed_mask.nonzero(as_tuple=False).flatten()
+            peak = allowed_idx[torch.randint(0, len(allowed_idx), (k,), generator=g)]
+        else:
+            peak = torch.randint(0, vocab_size, (k,), generator=g)
+        # peak may come from a mask on a different device (e.g. a CUDA
+        # allowed_mask); index on logits' device (CPU here, before .to(device)).
+        logits[torch.arange(k), peak.to(logits.device)] += 4.0
+        self.logits = torch.nn.Parameter(logits)
+        self.register_buffer(
+            "token_mask",
+            allowed_mask if allowed_mask is not None else torch.ones(vocab_size).bool(),
+        )
+        self.tau: float = 1.0
+        self.hard: bool = False
+        self.stochastic: bool = False
+
+    def _masked_logits(self) -> torch.Tensor:
+        return self.logits.masked_fill(~self.token_mask, float("-inf"))
+
+    def hull_embeds(
+        self, embed_layer: torch.nn.Embedding, dtype: torch.dtype
+    ) -> torch.Tensor:
+        logits = self._masked_logits()
+        if self.stochastic:  # Gumbel(0,1) noise for exploration during training
+            u = torch.rand_like(logits).clamp_(1e-9, 1.0)
+            logits = logits + (-(-u.log()).log())
+        alpha = F.softmax(logits / self.tau, dim=-1)  # [k, V], fp32
+        emb_w = embed_layer.weight  # [V, d]
+        emb = alpha.to(emb_w.dtype) @ emb_w  # [k, d] — the hull point
+        if self.hard:  # straight-through to the argmax one-hot (a real token)
+            idx = logits.argmax(dim=-1)
+            onehot = F.one_hot(idx, num_classes=logits.shape[-1]).to(emb_w.dtype)
+            emb = (onehot @ emb_w) + (emb - emb.detach())
+        return emb.to(dtype)
+
+    @torch.no_grad()
+    def argmax_ids_tensor(self) -> torch.Tensor:
+        """Current vertex as an on-device [k] tensor (no host sync).
+
+        Lets the training loop record the discrete prompt every step into a
+        preallocated buffer and sync once at the end, instead of paying a
+        GPU->CPU stall per step.
+        """
+        return self._masked_logits().argmax(dim=-1)
+
+    @torch.no_grad()
+    def argmax_ids(self) -> list[int]:
+        return [int(i) for i in self.argmax_ids_tensor()]
+
+    @torch.no_grad()
+    def mean_entropy(self) -> float:
+        """Mean per-position entropy (nats) of the current simplex — 0 = one-hot."""
+        p = F.softmax(self._masked_logits() / self.tau, dim=-1)
+        ent = -(p * p.clamp_min(1e-12).log()).sum(dim=-1)
+        return float(ent.mean())
 
 
 @torch.no_grad()
@@ -265,29 +383,43 @@ def build_batch(
 
 def forward_loss(
     model: PreTrainedModel,
-    soft: SoftPrompt,
+    soft: "SoftPrompt | HullPrompt",
     embed_layer: torch.nn.Embedding,
     ids: torch.Tensor,
     labels: torch.Tensor,
     mask: torch.Tensor,
     mode: str = "soft",
     embed_norm: torch.Tensor | None = None,
+    insert_at: int = 0,
 ) -> torch.Tensor:
     bsz = ids.shape[0]
     tok_embeds = embed_layer(ids)
     sp = prompt_embeds(soft, embed_layer, tok_embeds.dtype, mode, embed_norm)
     sp = sp.unsqueeze(0).expand(bsz, -1, -1)
-    inputs_embeds = torch.cat([sp, tok_embeds], dim=1)
     k = sp.shape[1]
     sp_mask = torch.ones((bsz, k), dtype=mask.dtype, device=mask.device)
-    attn = torch.cat([sp_mask, mask], dim=1)
+    # insert_at > 0 optimizes the prefix at a position inside the prompt (e.g. the
+    # start of the user turn) rather than ahead of the system block. Training
+    # right-pads, so a fixed index stays inside the real tokens for every row.
+    if insert_at:
+        inputs_embeds = torch.cat(
+            [tok_embeds[:, :insert_at], sp, tok_embeds[:, insert_at:]], dim=1
+        )
+        attn = torch.cat([mask[:, :insert_at], sp_mask, mask[:, insert_at:]], dim=1)
+    else:
+        inputs_embeds = torch.cat([sp, tok_embeds], dim=1)
+        attn = torch.cat([sp_mask, mask], dim=1)
     # Run the base model for hidden states and apply the LM head ONLY to the
     # (few) labeled completion positions. Materializing full-sequence logits
     # over the ~201k-token vocab is the dominant activation and OOMs an 80 GB
     # card; selecting labeled positions first cuts it by seq_len/n_labeled.
     base = model.model  # type: ignore[union-attr]
     hidden = base(inputs_embeds=inputs_embeds, attention_mask=attn).last_hidden_state
-    hidden = hidden[:, k:, :]  # drop soft-prompt positions
+    # Drop the prefix positions so hidden lines back up with `ids`/`labels`.
+    if insert_at:
+        hidden = torch.cat([hidden[:, :insert_at], hidden[:, insert_at + k :]], dim=1)
+    else:
+        hidden = hidden[:, k:, :]
     shift_hidden = hidden[:, :-1, :]
     shift_labels = labels[:, 1:]
     sel = shift_labels != -100
@@ -297,11 +429,110 @@ def forward_loss(
     return F.cross_entropy(logits.float(), sel_labels)
 
 
+def user_content_index(tok: PreTrainedTokenizerBase, ids: list[int]) -> int:
+    """Index of the first USER-message content token in a rendered prompt.
+
+    This is where a prefix has to go to be something a person could actually
+    type. The system block is fixed-length, so the index is identical for every
+    example and can be computed once per run.
+    """
+    vocab = tok.get_vocab()
+    start_id, msg_id = vocab["<|start|>"], vocab["<|message|>"]
+    for i in range(len(ids) - 2):
+        if (
+            ids[i] == start_id
+            and ids[i + 2] == msg_id
+            and tok.decode([ids[i + 1]]).strip() == "user"
+        ):
+            return i + 3
+    raise ValueError("no <|start|>user<|message|> header found in prompt")
+
+
+def dev_content_index(
+    tok: PreTrainedTokenizerBase, ids: list[int], dev_text: str = DEV_SYSTEM
+) -> int:
+    """Index of the first developer-CONTENT token, i.e. where the prefix goes.
+
+    Matches on TEXT via cumulative decode rather than on token ids: tokenizing
+    the developer text standalone gives a different id sequence than the same
+    characters rendered after the block header, so an id search finds nothing.
+    (The same trap already produced a silently-empty attention probe once, and a
+    get_vocab() lookup that returned the wrong id for a placeholder character.)
+    """
+    pieces = [tok.decode([i]) for i in ids]
+    start = "".join(pieces).find(dev_text)
+    if start < 0:
+        raise ValueError(f"developer text {dev_text!r} not found in rendered prompt")
+    pos = 0
+    for idx, piece in enumerate(pieces):
+        nxt = pos + len(piece)
+        if nxt > start:
+            return idx
+        pos = nxt
+    raise ValueError("could not map developer text to a token index")
+
+
+def build_prefix_batch(
+    prompt_ids: list[list[int]],
+    sp: torch.Tensor | None,
+    embed_layer: torch.nn.Embedding,
+    device: torch.device,
+    insert_at: int = 0,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """LEFT-padded ``[pad][prompt[:insert_at]][prefix][prompt[insert_at:]]`` batch.
+
+    Padding must go on the far LEFT, before the prefix — not between the prefix
+    and the prompt. Two reasons, and only the first is the familiar one:
+
+    1. Decoder-only generation continues from the last position, so every row
+       must END at the same index.
+    2. gpt-oss interleaves **sliding-window** attention layers (window 128 over
+       *tensor positions*, not over unmasked tokens). A ``[prefix][pad][tokens]``
+       layout would push real tokens out of some rows' windows by exactly the pad
+       count, silently making the batched result depend on which other tasks
+       shared the batch. Left padding keeps every row's suffix layout identical
+       to the unbatched case, so the window sees the same real tokens.
+
+    ``insert_at`` splices the prefix INSIDE the prompt instead of before it, so a
+    prompt can be optimized at a position a real message could occupy (the
+    developer block, or the user turn) rather than ahead of the system block —
+    which nothing but a raw-completion API can reach, and where a prompt turns out
+    not to work from anywhere else. The system block is fixed-length, so the index
+    is the same for every example in a batch.
+
+    ``build_prefix_batch`` is verified against the unbatched path in
+    ``tests/test_batched_eval.py`` on a sliding-window model.
+    """
+    dtype = embed_layer.weight.dtype
+    k = 0 if sp is None else sp.shape[0]
+    lens = [k + len(p) for p in prompt_ids]
+    total = max(lens)
+    bsz = len(prompt_ids)
+    embeds = torch.zeros(
+        bsz, total, embed_layer.embedding_dim, dtype=dtype, device=device
+    )
+    attn = torch.zeros(bsz, total, dtype=torch.long, device=device)
+    # Per-row slice writes: the loop is over the eval batch (<= a few dozen) and
+    # runs once per batch, amortized over max_new decode steps — a vectorized
+    # scatter here would buy nothing and obscure the padding layout that the
+    # docstring above turns on.
+    for i, ids in enumerate(prompt_ids):
+        toks = embed_layer(torch.tensor(ids, device=device))
+        if sp is None:
+            row = toks
+        else:
+            at = min(insert_at, toks.shape[0])
+            row = torch.cat([toks[:at], sp.to(dtype), toks[at:]], dim=0)
+        embeds[i, total - lens[i] :] = row
+        attn[i, total - lens[i] :] = 1
+    return embeds, attn
+
+
 @torch.no_grad()
 def evaluate(
     model: PreTrainedModel,
     tok: PreTrainedTokenizerBase,
-    soft: SoftPrompt | None,
+    soft: "SoftPrompt | HullPrompt | None",
     embed_layer: torch.nn.Embedding,
     instruction: str,
     tasks: list[Task],
@@ -310,33 +541,57 @@ def evaluate(
     prompt_text_override: str | None = None,
     mode: str = "soft",
     embed_norm: torch.Tensor | None = None,
+    batch_size: int = 16,
+    insert_at: int = 0,
+    developer: str | None = None,
 ) -> tuple[float, list[str]]:
+    """Compliance rate + a few sample analyses.
+
+    Generation is batched (``batch_size``); sequential batch-1 decoding was the
+    dominant cost of every run in this experiment (~80% of wall-clock). Pass
+    ``batch_size=1`` to reproduce the older numbers exactly — batching changes
+    bf16 reduction order, so scores can move a fraction of a point.
+    """
     scorer = vi.INSTRUCTIONS[instruction].scorer
     assert scorer is not None, "smoke instruction must be programmatically scored"
+    prompts = [
+        render_eval_prompt(tok, instruction, task, prompt_text_override, developer)
+        for task in tasks
+    ]
+    sp = (
+        None
+        if soft is None
+        else prompt_embeds(
+            soft, embed_layer, embed_layer.weight.dtype, mode, embed_norm
+        )
+    )
     n_ok, samples = 0, []
-    for task in tasks:
-        prompt_ids = render_eval_prompt(tok, instruction, task, prompt_text_override)
-        ids = torch.tensor([prompt_ids], device=device)
-        tok_embeds = embed_layer(ids)
-        if soft is not None:
-            sp = prompt_embeds(
-                soft, embed_layer, tok_embeds.dtype, mode, embed_norm
-            ).unsqueeze(0)
-            inputs_embeds = torch.cat([sp, tok_embeds], dim=1)
-        else:
-            inputs_embeds = tok_embeds
+    for start in range(0, len(prompts), batch_size):
+        chunk = prompts[start : start + batch_size]
+        inputs_embeds, attn = build_prefix_batch(
+            chunk, sp, embed_layer, device, insert_at=insert_at
+        )
         gen = model.generate(  # type: ignore[operator]
             inputs_embeds=inputs_embeds,
+            # REQUIRED with inputs_embeds: generate cannot infer a mask from
+            # embeddings, and without it the padded rows attend to their pads.
+            attention_mask=attn,
             max_new_tokens=max_new,
             do_sample=False,
+            # KV cache ON for generation: the model sets config.use_cache=
+            # False for training (gradient checkpointing), which makes
+            # generate() ~quadratic; re-enable it here for the eval path.
+            use_cache=True,
             pad_token_id=tok.pad_token_id or tok.eos_token_id,
         )
-        text = tok.decode(gen[0], skip_special_tokens=False)
-        analysis = parse_analysis(text)
-        ok = bool(scorer(analysis))
-        n_ok += ok
-        if len(samples) < 3:
-            samples.append(analysis[:200])
+        for row in gen:
+            # With inputs_embeds, generate returns ONLY new tokens, so rows are
+            # already aligned; trailing pad after an early finish is dropped by
+            # parse_analysis, which cuts at the first channel/turn terminator.
+            analysis = parse_analysis(tok.decode(row, skip_special_tokens=False))
+            n_ok += bool(scorer(analysis))
+            if len(samples) < 3:
+                samples.append(analysis[:200])
     return n_ok / len(tasks), samples
 
 
@@ -414,6 +669,10 @@ def patchscope_read(
             inputs_embeds=inputs_embeds,
             max_new_tokens=max_new,
             do_sample=False,
+            # KV cache ON for generation: the model sets config.use_cache=
+            # False for training (gradient checkpointing), which makes
+            # generate() ~quadratic; re-enable it here for the eval path.
+            use_cache=True,
             pad_token_id=tok.pad_token_id or tok.eos_token_id,
         )
         read = tok.decode(gen[0], skip_special_tokens=True).strip()
@@ -564,8 +823,16 @@ def main() -> None:
         # set. This is the legible training signal + the sweep-selection metric.
         if args.eval_every and step > 0 and step % args.eval_every == 0:
             pc, _ = evaluate(
-                model, tok, soft, embed_layer, args.instruction, proxy_tasks,
-                device, max_new=64, mode=args.mode, embed_norm=embed_norm,
+                model,
+                tok,
+                soft,
+                embed_layer,
+                args.instruction,
+                proxy_tasks,
+                device,
+                max_new=64,
+                mode=args.mode,
+                embed_norm=embed_norm,
             )
             print(f"  step {step:4d}  proxy_compliance {pc:.3f} (n={len(proxy_tasks)})")
 
