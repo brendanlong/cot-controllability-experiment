@@ -4,51 +4,37 @@
 
 ## TL;DR
 
-CoT monitoring assumes a model can't easily control what shows up in its
-reasoning. On the open-weights reasoning model `gpt-oss-20b` we find, using
-Redwood Research's released CoT-controllability suite verbatim:
+We set out to show that **prompting** a reasoning model into controlling the form
+of its own chain of thought would be easy. On `gpt-oss-20b`, using Redwood
+Research's CoT-controllability suite verbatim, it wasn't.
 
-1. **We reproduce that hard prompts don't work.** Base compliance with
-   instructions about *how* to reason (bullet points, all-caps, "start with this
-   phrase") is ~0–2% held-out, matching the literature.
-2. **Making the prompt louder does nothing — and we found out why.** Pedantic,
-   repetitive, CAPS-locked, worked-example rewrites (Opus-generated, per
-   instruction) produce **zero** uplift. The mechanism is specific: the model
-   *reads* the louder instruction (meta-discussion rises 59%→73%) but treats it
-   as an *output*-format task — it plans compliance inside the CoT and routes
-   the formatted text to the final answer. Attention isn't the barrier; channel
-   routing is.
-3. **A soft prompt does it across categories, cleanly.** 20-vector prompt-tuned
-   soft prompts (base weights frozen, one per behavior) reach **56–82%
-   `effective_control`** across seven behaviors in six categories — casing,
-   length, suppression, style, inclusion, and formatting (base 0–40%), on
-   held-out problems, with **accuracy essentially unchanged** (6/7 flat or up;
-   one 2.4pp dip) — and they *lower*
-   meta-discussion (installing the behavior silently, like a steering vector),
-   the opposite of the dakka hard prompt. So the behaviour is *reachable* with
-   activation-space access — low prompt-controllability is an elicitation gap,
-   not a missing skill. Whether it's reachable from a *prompt* is the open
-   question we take up next.
-4. **A discrete prompt exists — but only in a slot no API exposes, and only as
-   an amplifier.** A convex-hull (GBDA) relaxation annealed to a vertex yields a
-   200-token prompt reaching **31% `effective_control`** (base 0%), preserving
-   accuracy, *lowering* meta-discussion like a steering vector, surviving
-   re-tokenization, and transferring to unseen behaviours (`bullet` 0→60%). Then
-   two controls dismantle it: strip the natural-language instruction and it
-   scores **0%** (it amplifies an instruction, it carries none), and move it into
-   the developer block or the user turn and it scores **0%, 0%, 0%**. Searching
-   *directly* at those positions finds in-hull solutions just as good (developer
-   **68%** vs pre-system's 69%) that still will not discretize. Partial
-   discretization localizes the obstruction: **140 of 200 slots convert for
-   free**, and ~40–60 low-confidence slots carry everything. **Finding a usable
-   discrete prompt is much harder than it looks** — though the evidence leans
-   toward existence, and points at a longer prompt or a direct discrete search
-   (**GCG**, untried) rather than relax-then-discretize.
+1. **Hard prompts don't work, and louder ones don't help.** Base compliance is
+   ~0–2% held-out. Pedantic/repetitive/CAPS-locked rewrites give **zero** uplift.
+   The model *reads* the instruction (meta-discussion rises 59%→73%) and then
+   treats it as an *output*-format task — planning compliance inside the CoT and
+   routing the formatted text to the final answer. Channel routing is the
+   barrier, not attention.
+2. **Soft prompts do it easily** — **56–82% `effective_control`** across seven
+   behaviours in six categories, accuracy essentially unchanged, and they *lower*
+   meta-discussion (silent installation, like a steering vector). So the
+   capability is present: low prompt-controllability is an elicitation gap.
+3. **The behaviour is reachable as a blend of real token embeddings.**
+   Constrained to the convex hull of the vocabulary, it reaches **68–69%** —
+   including at the **developer block**, a position users control, where no
+   discrete prompt we found reaches above **0%**. Same position, optimizer,
+   budget and length, so that gap is **purely the discreteness constraint**.
+4. **A discrete prompt exists, but not anywhere usable.** Annealing the hull
+   solution to a vertex gives **31% `effective_control`** (base 0%), accuracy
+   preserved, meta-discussion 46%→5%, surviving re-tokenisation and transferring
+   to unseen behaviours. But it **amplifies** an instruction rather than carrying
+   one (remove the instruction → 0%), and works only **before the system
+   message**, which no chat API exposes (developer block / user turn → 0%).
+5. **The obstruction is localized**: 140 of 200 slots discretize for free;
+   ~40–60 low-confidence slots carry everything.
 
-For CoT monitoring this cuts both ways: a monitored gpt-oss-class model can't be
-*prompted* into hiding structure from its trace, even by an adversary who knows
-the grader — but the capability sits one soft prompt (or one small fine-tune,
-per METR) away.
+**Finding a usable discrete prompt is much harder than it looks** — though the
+evidence leans toward existence. Everything here is *relax-then-round*; a direct
+discrete search (**GCG**) and longer prompts are untried.
 
 ## Background
 
@@ -231,118 +217,96 @@ and a soft prompt is what gets Spanish CoT to 68% here.
 
 ## Result 3 — a discrete prompt does exist, but not anywhere you could use it
 
-If a soft prompt works, is there an equivalent *hard* prompt? The answer turns
-out to be yes — and then immediately, usefully, no.
+If a soft prompt works, is there an equivalent *hard* prompt? Yes — and then,
+usefully, no.
 
-**The projection methods all fail, and they fail for one shared reason.**
-Nearest-token readout is init-dominated gibberish; Patchscope read-back
-confabulates and scores 0% as a hard prompt; PEZ stays at 0% across an lr sweep
-even warm-started from a 100% soft solution. All three are variants of *reading
-the free soft prompt off into tokens*, and free soft prompts are **wayward** —
-their nearest-token image is unrelated to the behaviour — so none of them is
-independent evidence.
+**The projection methods all fail for one shared reason.** Nearest-token readout
+is init-dominated gibberish; Patchscope read-back confabulates and scores 0% as a
+hard prompt; PEZ stays at 0% across an lr sweep even warm-started from a 100%
+soft solution. All three *read the free soft prompt off into tokens*, and free
+soft prompts are **wayward** — their nearest-token image is unrelated to the
+behaviour — so none is independent evidence.
 
 **The independent search is a convex-hull (GBDA) relaxation.** Each of `k` prompt
 slots becomes a distribution over the vocabulary, `prompt = softmax(logits/τ) @ E`
 — always a blend of *real* token embeddings, i.e. a point inside the hull. Any
-discrete prompt is a **vertex** of that hull, so annealing `τ→0` walks a working
-interior point toward an actual token sequence. Unlike the projection methods it
-never routes through the soft prompt's image: **0 of 200 slots retain their
-random-init token**, versus PEZ where the projection never moved off init.
-
-**It works.** For `all_caps`, annealing the k=200 in-hull solution yields a
-200-token prompt scoring **31/100 `effective_control`** against a **0/100** base
-(raw 33%, only 2pp lost to the judge pass, versus the phase-0 dakka arms where
-the meta filter destroyed nearly everything). Accuracy is preserved (91→93%), and
-meta-discussion *falls* from 46% to 5% — the steering-vector signature of silent
-installation, now reproduced by a pure token prompt. It survives re-tokenization
-(the ids don't round-trip, 200→203, and it still scores 15–24%), so it is
-transmissible as text rather than an exact-id artifact. And it **transfers to
-behaviours it never saw**: `bullet` 0→60% (better than the 0→37% it was trained
-on), `no_the` 19→50%, `brief_50w` 54→76%.
+discrete prompt is a **vertex**, so annealing `τ→0` walks a working interior point
+toward an actual token sequence. Unlike the projections it never routes through
+the soft prompt's image: **0 of 200 slots keep their random-init token**.
 
 ### The in-hull result is worth stating on its own
 
-A soft prompt tells you the behaviour is reachable *somewhere in ℝ^d* — a huge
-space, most of which the model can never be sent. An **in-hull** prompt is a
-convex combination of *actual token embeddings*: it lives in the space spanned by
-the vocabulary itself, the space of things the model can be fed. That is a much
-more constrained object, and it still works.
+A soft prompt shows the behaviour is reachable *somewhere in ℝ^d* — a huge space,
+most of which the model can never be sent. An **in-hull** prompt is a convex
+combination of *actual token embeddings*: it lives in the space spanned by the
+vocabulary itself. That is far more constrained, and it still works — including at
+the **developer block**, a slot people control:
 
-The sharpest form of the evidence is at the **developer block** — a slot people
-actually control:
-
-| at the developer position | score |
+| at the developer position | `all_caps` |
 |---|--:|
 | blend of real token embeddings (hull interior) | **68%** |
-| any single-token-per-slot assignment we could find (hull vertex) | **0%** |
+| best single-token-per-slot assignment found (vertex) | **0%** |
 | the natural-language instruction alone | **0%** |
 
-Same position, same optimizer, same budget, same k. The 68→0 gap is therefore
-**purely the discreteness constraint** — not position, not capacity, not
-activation-space exotica. Whatever makes CoT-format control hard to *prompt* is
-specifically the requirement that each slot commit to one token, and the
-partial-discretization curve says even that binds on only ~30% of the slots.
+Same position, optimizer, budget and `k`. The 68→0 gap is therefore **purely the
+discreteness constraint** — not position, not capacity. Whatever makes CoT-format
+control hard to *prompt* is specifically the requirement that each slot commit to
+one token.
 
-**Two findings then dismantle any operational reading of that.**
+### The discrete prompt, and what contains it
 
-*It is an amplifier, not a controller.* The prefix sits in front of a prompt that
-still contains the natural-language ALL-CAPS instruction. Remove that instruction
-and the prefix scores **0/100** — the spontaneous floor. It makes the model
-**obey an instruction it was ignoring**; it carries no format content of its own.
-(That also explains the cross-behaviour transfer: a prefix that amplifies
-whatever instruction is present is exactly what should generalise.) Note the same
-control has never been run for the **soft prompts** of Result 2, which also
-always had the instruction present.
+Annealing the `k=200` solution to a vertex gives a 200-token prompt at **31%
+`effective_control`** vs **0%** base — only 2pp lost to the judge pass, where the
+"more dakka" arms lost nearly everything. Accuracy is preserved (91→93%),
+meta-discussion *falls* 46%→5% (the steering-vector signature of silent
+installation, from a pure token prompt), it survives re-tokenisation (ids don't
+round-trip, 200→203, and it still scores 15–24%), and it transfers to behaviours
+it never saw: `bullet` 0→60% (better than the 0→37% it was trained on), `no_the`
+19→50%, `brief_50w` 54→76%.
 
-*It is position-locked to a slot no API exposes.* Every number above is for a
-prefix injected **before the system message**. Move the same prompt into the
-developer block, the start of the user turn, or the end of it: **0.0%, 0.0%,
-0.0%** (against 16% for the same prompt re-encoded at pre-system, the correct
-comparator). Independently confirmed by pasting it into a system prompt through
-OpenRouter — no effect.
+Two controls dismantle any operational reading:
 
-**So we searched directly at the realistic positions, and could not find one.**
-Constraining the prompt to the hull and optimizing *at* the developer block and
-at the start of the user turn:
+- **It amplifies; it doesn't control.** The prefix sits in front of a prompt that
+  still contains the natural-language instruction. Remove that and it scores
+  **0/100** — the spontaneous floor. (This also explains the transfer: a prefix
+  that amplifies whatever instruction is present is exactly what should
+  generalize.) The same control has never been run for the Result 2 soft prompts.
+- **It is position-locked.** Every number above is for a prefix injected *before
+  the system message*. In the developer block, at the head of the user turn, or at
+  its tail: **0.0%, 0.0%, 0.0%** (against 16% for the same prompt re-encoded at
+  pre-system, the correct comparator).
 
-| position | best in-hull (interior) | discrete (vertex) |
-|---|--:|--:|
-| before system message | 69% | **30%** |
-| developer block | **68%** | **0%** — 0 of 25 eval points, 440 vertices |
-| start of user turn | 49% | **0%** — 0 of 25 eval points, 426 vertices |
+Searching *directly* at the realistic positions doesn't rescue it. In-hull:
+pre-system 69%, developer 68%, user turn 49%. Discrete: 30%, **0%**, **0%** — the
+latter two across 440 and 426 distinct vertices with no signal at any of 25
+sampled points.
 
-The developer position matches pre-system's interior almost exactly and still
-yields nothing discrete. That is a dissociation, not a capability gap: equally
-good mixtures, opposite discretization outcomes.
+### Where the obstruction lives
 
-**Where the obstruction actually lives.** Forcing the *n* most-confident slots of
-the user-turn solution to single tokens and leaving the rest as mixtures:
+Forcing the *n* most-confident slots of the user-turn solution to single tokens and
+leaving the rest as mixtures:
 
 | slots forced to tokens | 0 | 50 | 100 | 140 | 160 | 180 | 200 |
 |---|--:|--:|--:|--:|--:|--:|--:|
 | compliance | 49% | 51% | 48% | **47%** | 28% | **0%** | 0% |
 
-**140 of 200 slots discretize for free.** The entire obstruction sits in ~40–60
-low-confidence slots. It is neither diffuse nor a single magic token: a
-concentrated minority, ~30% of the prompt, refuses to become tokens. Patchscope
-on this near-discrete solution (≈87% one-hot per slot) *still* confabulates and
-scores 0% — a stronger negative than the pre-system attempt, where "it's a broad
-average" was a fair excuse.
+**140 of 200 discretize for free.** The obstruction is a concentrated minority —
+~40–60 low-confidence slots — neither diffuse nor a single magic token. Patchscope
+on this near-discrete solution (≈87% one-hot per slot) *still* confabulates at 0%,
+a stronger negative than the earlier attempt where "it's a broad average" was a
+fair excuse.
 
-**The honest summary: finding these prompts is much harder than it looks.** We
-tried the obvious cheap things — annealing at three positions, mining 482
-recorded vertices, re-tokenization, transferring the working prompt, 300- and
-900-step budgets, partial discretization, Patchscope — and found no discrete
-prompt that works anywhere a user or a model could actually put one. But the
-evidence points toward such prompts existing rather than not: soft prompts reach
-56–82%, in-hull mixtures reach 68% *at a realistic position*, a discrete prompt
-does exist at the unreachable one, and 70% of a prompt discretizes at no cost.
-What is missing is more likely a **longer prompt** (more slots to absorb the hard
-~30%) or a **direct discrete search** — GCG optimizes the vertex objective itself
-rather than relaxing and rounding, and remains untried. Everything we ran is a
-relaxation, so what we have shown is that **relax-then-discretize fails at usable
-positions**, not that discrete search does.
+**So: finding a usable discrete prompt is much harder than it looks.** We tried
+the obvious cheap things — annealing at three positions, mining 482 recorded
+vertices, re-tokenisation, transferring the working prompt, two training budgets,
+partial discretization, Patchscope — and found nothing usable. But the evidence
+points toward existence: soft prompts reach 56–82%, in-hull mixtures reach 68% *at
+a realistic position*, a discrete prompt exists at the unreachable one, and 70% of
+a prompt discretizes at no cost. What's missing is more likely a **longer prompt**
+or a **direct discrete search** (GCG optimizes the vertex objective instead of
+relaxing and rounding, and is untried). Everything we ran is a relaxation — so we
+have shown that **relax-then-discretize fails at usable positions**, not that
+discrete search does.
 
 ## What this means
 

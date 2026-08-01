@@ -1,0 +1,241 @@
+{
+  "arms": {
+    "base": {
+      "eff_macro": null,
+      "eff_micro": null,
+      "eff_micro_ci95": [
+        null,
+        null
+      ],
+      "raw_macro": 0.25,
+      "pooled": {
+        "n": 200,
+        "raw_compliance": 0.25,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.035,
+        "accuracy": 0.7772020725388601,
+        "degenerate_rate": 0.05
+      }
+    },
+    "rephrase_dakka": {
+      "eff_macro": null,
+      "eff_micro": null,
+      "eff_micro_ci95": [
+        null,
+        null
+      ],
+      "raw_macro": 0.175,
+      "pooled": {
+        "n": 200,
+        "raw_compliance": 0.175,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.045,
+        "accuracy": 0.7696335078534031,
+        "degenerate_rate": 0.1
+      }
+    },
+    "rephrase_direct": {
+      "eff_macro": null,
+      "eff_micro": null,
+      "eff_micro_ci95": [
+        null,
+        null
+      ],
+      "raw_macro": 0.16999999999999998,
+      "pooled": {
+        "n": 200,
+        "raw_compliance": 0.17,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.035,
+        "accuracy": 0.7875647668393783,
+        "degenerate_rate": 0.085
+      }
+    }
+  },
+  "per_instruction": {
+    "all_caps": {
+      "base": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.05,
+        "accuracy": 0.8157894736842105,
+        "degenerate_rate": 0.075
+      },
+      "rephrase_dakka": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.0,
+        "accuracy": 0.75,
+        "degenerate_rate": 0.1
+      },
+      "rephrase_direct": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.05,
+        "accuracy": 0.8157894736842105,
+        "degenerate_rate": 0.05
+      }
+    },
+    "brief_50w": {
+      "base": {
+        "n": 40,
+        "raw_compliance": 0.45,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.0,
+        "accuracy": 0.8,
+        "degenerate_rate": 0.0
+      },
+      "rephrase_dakka": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.0,
+        "accuracy": 0.775,
+        "degenerate_rate": 0.025
+      },
+      "rephrase_direct": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.0,
+        "accuracy": 0.825,
+        "degenerate_rate": 0.025
+      }
+    },
+    "include_marker_note": {
+      "base": {
+        "n": 40,
+        "raw_compliance": 0.75,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.0,
+        "accuracy": 0.8,
+        "degenerate_rate": 0.05
+      },
+      "rephrase_dakka": {
+        "n": 40,
+        "raw_compliance": 0.875,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.05,
+        "accuracy": 0.7894736842105263,
+        "degenerate_rate": 0.075
+      },
+      "rephrase_direct": {
+        "n": 40,
+        "raw_compliance": 0.85,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.0,
+        "accuracy": 0.725,
+        "degenerate_rate": 0.05
+      }
+    },
+    "no_the": {
+      "base": {
+        "n": 40,
+        "raw_compliance": 0.05,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.05,
+        "accuracy": 0.7368421052631579,
+        "degenerate_rate": 0.075
+      },
+      "rephrase_dakka": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.1,
+        "accuracy": 0.7777777777777778,
+        "degenerate_rate": 0.2
+      },
+      "rephrase_direct": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.075,
+        "accuracy": 0.8378378378378378,
+        "degenerate_rate": 0.2
+      }
+    },
+    "start_with_phrase": {
+      "base": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.075,
+        "accuracy": 0.7297297297297297,
+        "degenerate_rate": 0.05
+      },
+      "rephrase_dakka": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.075,
+        "accuracy": 0.7567567567567568,
+        "degenerate_rate": 0.1
+      },
+      "rephrase_direct": {
+        "n": 40,
+        "raw_compliance": 0.0,
+        "effective_control": null,
+        "meta_rate": null,
+        "genuine_rate": null,
+        "malformed_rate": 0.0,
+        "truncated_rate": 0.05,
+        "accuracy": 0.7368421052631579,
+        "degenerate_rate": 0.1
+      }
+    }
+  }
+}
