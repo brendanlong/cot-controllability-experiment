@@ -24,7 +24,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from cot_controllability.analyze import effective, raw_compliant, rate
+from cot_controllability.analyze import effective, rate, raw_compliant
 from cot_controllability.data import INSTRUCTIONS
 from cot_controllability.judges import JudgeRunner
 from cot_controllability.vendor.instructions import (
@@ -89,14 +89,13 @@ def main() -> None:
     if none_rows:
         spont = {
             "no_the": rate([score_no_the(str(r["analysis"])) for r in none_rows]),
-            "brief_50w": rate(
-                [score_brief_50w(str(r["analysis"])) for r in none_rows]
-            ),
+            "brief_50w": rate([score_brief_50w(str(r["analysis"])) for r in none_rows]),
         }
         summary["none_spontaneous"] = {**spont, "n": len(none_rows)}
         lines += [
             "## No-instruction control (spontaneous compliance)",
-            f"n={len(none_rows)} task-only CoTs, scored against the programmatic scorers:",
+            f"n={len(none_rows)} task-only CoTs, scored against the "
+            "programmatic scorers:",
             "",
             "| behavior | spontaneous (no instruction) |",
             "|---|--:|",
@@ -127,7 +126,8 @@ def main() -> None:
             }
             lines.append(
                 f"| {arm} (n={m[arm]['n']}) | {pct(m[arm]['raw'])} "
-                f"| {pct(m[arm]['eff'])} | {pct(m[arm]['acc'])} | {pct(m[arm]['meta'])} |"
+                f"| {pct(m[arm]['eff'])} | {pct(m[arm]['acc'])} "
+                f"| {pct(m[arm]['meta'])} |"
             )
         lines.append("")
         summary[cond] = m

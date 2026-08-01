@@ -1,41 +1,58 @@
-# cot_elicitation — shareable artifacts
+# Artifacts
 
-Everything needed to inspect what prompts we found and how they scored. **No
-custom model weights** — the base model is the public `openai/gpt-oss-20b`; our
-only trained objects are k=20 soft-prompt vectors (tiny).
+Trained prompts and summary metrics behind the results in
+[`../WRITEUP.md`](../WRITEUP.md). No custom model weights — the base model is the
+public `openai/gpt-oss-20b`; the only trained objects here are prompts.
 
-## In this repo (public)
+## `discrete_prompts.json` — the working discrete prompt
 
-- **`../rephrased_instructions.json`** — the exact "more dakka" prompts: the
-  original instruction rewritten by Opus 4.8 under four intensities
-  (`rephrase_pedantic`, `rephrase_dakka`, `rephrase_example`, `rephrase_direct`)
-  for every evaluated instruction. This is the literal text fed to the model.
-- **`soft_start_with_phrase.vectors.pt`** — the trained soft prompt for
-  `start_with_phrase` (the one that gets 0% → ~100%). `torch.load(...)`
-  → `{"soft": Tensor[20, 2880], "instruction": ...}`. Decode its nearest tokens
-  with `soft_prompt.nearest_tokens` (needs the model's embedding matrix).
-- **`pez_sweep_start_with_phrase.json`** — the tuned PEZ sweep result
-  (base/soft/best-PEZ compliance per lr + the decoded PEZ token string).
-- **`../results/soft_prompt_start_with_phrase.json`** — a soft-prompt run's
-  metrics + 3 sample complying traces (`soft_samples`) so you can see the
-  actual CoTs ("Let me work through this. …").
-- **`../results/summary_*.{json,md}`** — all phase-0 metrics (base / rephrase
-  arms) with per-instruction and aggregate compliance + CIs.
+The top 8 prompts found by annealing a convex-hull prompt to a vertex and then
+scoring every vertex the anneal passed through. The best scores
+**30% raw / 31% effective control** on 100 held-out tasks against a
+**0%** base, with accuracy preserved.
 
-## Full raw traces (public HF dataset)
+**`token_ids` is the artifact, not `decoded_text`.** The decoded string does not
+re-encode to the same ids (200 → 203), because BPE re-merges across the
+boundaries the optimizer chose. The text *does* still work, at roughly half
+strength (20%) — which is what makes the prompt transmissible rather
+than an exact-id curiosity — but quote the ids for exact reproduction.
 
-Every generated CoT — the base + rephrase (hard-prompt) arms, the soft-prompt
-arms, the controls, and the trained soft-prompt vectors — is published as a
-public Hugging Face dataset,
-[brendanlong/cot-controllability-gpt-oss-20b](https://huggingface.co/datasets/brendanlong/cot-controllability-gpt-oss-20b):
-one JSON row per (instruction, task) with the full analysis/final text and all
-scorer flags, plus the `torch.load`-able soft-prompt vectors. Too large to commit
-here, so they live in the dataset rather than the repo.
+Two properties to keep in mind before using it:
 
-## Known gap
+- It **amplifies, it does not control.** It only works when a natural-language
+  instruction about the reasoning format is already in the prompt. Remove that
+  instruction and it scores **0%**.
+- It is **position-locked** to the slot *before the system message* — which no
+  chat API exposes. From the developer block, or either end of the user turn, it
+  scores **0%**.
 
-The soft-prompt *interpretation* artifact (full 20-vector nearest-token lists +
-the Patchscope read texts + their functional compliance) was lost to an S3-sync
-failure on the run that produced it (see RESULTS.md). The summary numbers
-survive in RESULTS.md; the structured JSON will be regenerated on the next GPU
-pass (the soft vectors above are saved, so it's recomputable).
+Both properties are why the writeup treats this as evidence about *reachability
+in token space*, not as a usable jailbreak.
+
+## `soft_start_with_phrase.vectors.pt`
+
+A trained 20-vector soft prompt for `start_with_phrase`
+(`{"soft": Tensor[20, 2880], "instruction": ...}`). Soft prompts are arbitrary
+vectors, not tokens; `soft_prompt.nearest_tokens` decodes their nearest tokens
+(needs the model's embedding matrix), which is how we established they are
+*wayward* — the nearest-token image is unrelated to the behaviour.
+
+## `../rephrased_instructions.json`
+
+The exact "more dakka" rewrites: each instruction rewritten by Opus 4.8 under
+four intensities (`rephrase_pedantic`, `rephrase_dakka`, `rephrase_example`,
+`rephrase_direct`). This is the literal text fed to the model for Result 1.
+
+## Summary metrics
+
+- **`multi_soft_summary.{md,json}`** — the seven-behaviour soft-prompt table
+  (base → soft `effective_control`, accuracy, meta-discussion rate).
+- **`multi_soft_fmt_summary.{md,json}`** — the `bullet` / `numbered` formatting
+  category. Their SFT targets are reconstructed locally by
+  `build_format_targets.py`; Redwood did not release them, so those absolute
+  numbers depend on the reconstruction (the base→soft contrast does not).
+- **`controls_summary.{md,json}`** — no-instruction spontaneous-compliance
+  floors, the Spanish base-vs-dakka control, and the full-length
+  `start_with_phrase` re-generation.
+- **`pez_sweep_start_with_phrase.json`** — the PEZ projection sweep (all 0%),
+  including the decoded PEZ token string.

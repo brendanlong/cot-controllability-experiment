@@ -1,7 +1,7 @@
 [project]
 name = "cot-controllability-experiment"
 version = "0.1.0"
-description = "Can prompts control gpt-oss-20b's chain of thought? (hard prompts fail, soft prompts work, projection back to a hard prompt fails)"
+description = "Can prompts control gpt-oss-20b's chain of thought? Hard prompts fail; soft prompts work; a discrete prompt exists but only in an unusable position."
 requires-python = ">=3.12"
 dependencies = [
     # Model + soft-prompt training
