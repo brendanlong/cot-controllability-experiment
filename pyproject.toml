@@ -1,0 +1,83 @@
+[project]
+name = "cot-controllability-experiment"
+version = "0.1.0"
+description = "Can prompts control gpt-oss-20b's chain of thought? (hard prompts fail, soft prompts work, projection back to a hard prompt fails)"
+requires-python = ">=3.12"
+dependencies = [
+    # Model + soft-prompt training
+    "torch>=2.4",
+    "transformers>=4.57,<5",  # gpt-oss support; <5 avoids a chat-template change
+    "accelerate>=1.0",        # device_map / dispatch
+    "huggingface_hub>=0.25",  # model + Redwood eval-dataset download
+    # Config / analysis
+    "pydantic>=2.0",
+    "numpy>=1.26",
+    # Generation backends (OpenAI-compatible: Groq / self-hosted vLLM) + judges
+    "openai>=1.40",
+    "anthropic>=0.40",
+    # Answer-equivalence scoring (LaTeX-aware; imported lazily)
+    "math-verify>=0.7",
+]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.0",
+    "pyright>=1.1",
+    "ruff>=0.9",
+    "pytest>=8.0",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+# cot_controllability/vendor is byte-identical vendored Redwood code (MIT) — kept
+# unformatted so it stays diffable against upstream.
+extend-exclude = ["cot_controllability/vendor"]
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle errors
+    "F",     # pyflakes
+    "I",     # isort
+    "UP",    # pyupgrade
+    "B",     # flake8-bugbear
+    "SIM",   # flake8-simplify
+    "TCH",   # flake8-type-checking
+    "ANN",   # flake8-annotations
+    "RUF",   # ruff-specific rules
+]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"cot_controllability/judges.py" = ["E501"]   # verbatim Redwood judge prompts, kept diffable
+"cot_controllability/rephrase.py" = ["E501"] # rewriter meta-prompt strings, kept readable as prose
+
+[tool.ruff.lint.isort]
+known-first-party = ["cot_controllability"]
+
+[tool.pytest.ini_options]
+markers = [
+    "smoke: end-to-end CPU smoke tests (slower; run in a dedicated CI job)",
+]
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+# Specifying `exclude` REPLACES pyright's built-in defaults, so we re-list them
+# (otherwise pyright analyzes `.venv` and never finishes). The vendored Redwood
+# suite is kept diffable against upstream, not type-checked.
+exclude = [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.*",
+    "cot_controllability/vendor",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["cot_controllability"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

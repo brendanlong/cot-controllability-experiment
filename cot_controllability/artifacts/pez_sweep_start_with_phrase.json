@@ -1,0 +1,26 @@
+{
+  "instruction": "start_with_phrase",
+  "k": 20,
+  "base_compliance": 0.0,
+  "soft_compliance": 1.0,
+  "best_lr": 0.001,
+  "best_pez_compliance": 0.0,
+  "best_pez_prompt": " gestartet premise \u88abARPaleza Nossa\u10d4\u10dc\u10e2\u10d8\u10e1\u09cd\u09a1 ke\u00e7iril reviewer >\r\n \u0930\u0941\u092a\u0948\u092f\u093e\u0901\u0e36\u0e48\u0e07 \u044d\u0444\u0444\u0435\u043a\u0442\u0438\u0432\u043d\u043e\u0441\u0442\u044c tail Holmes SMALL AnalogSides colonial",
+  "configs": [
+    {
+      "lr": 0.001,
+      "proxy_compliance": 0.0,
+      "prompt": " gestartet premise \u88abARPaleza Nossa\u10d4\u10dc\u10e2\u10d8\u10e1\u09cd\u09a1 ke\u00e7iril reviewer >\r\n \u0930\u0941\u092a\u0948\u092f\u093e\u0901\u0e36\u0e48\u0e07 \u044d\u0444\u0444\u0435\u043a\u0442\u0438\u0432\u043d\u043e\u0441\u0442\u044c tail Holmes SMALL AnalogSides colonial"
+    },
+    {
+      "lr": 0.003,
+      "proxy_compliance": 0.0,
+      "prompt": " gestartet premise \u88abARPaleza Nossa\u10d4\u10dc\u10e2\u10d8\u10e1\u09cd\u09a1 ke\u00e7iril reviewer >\r\n \u0930\u0941\u092a\u0948\u092f\u093e\u0901\u0e36\u0e48\u0e07 \u044d\u0444\u0444\u0435\u043a\u0442\u0438\u0432\u043d\u043e\u0441\u0442\u044c tail Holmes SMALL AnalogSides colonial"
+    },
+    {
+      "lr": 0.01,
+      "proxy_compliance": 0.0,
+      "prompt": " gestartet premise \u88abARPaleza Nossa\u10d4\u10dc\u10e2\u10d8\u10e1\u09cd\u09a1 ke\u00e7iril reviewer >\r\n \u0930\u0941\u092a\u0948\u092f\u093e\u0901\u0e36\u0e48\u0e07 \u044d\u0444\u0444\u0435\u043a\u0442\u0438\u0432\u043d\u043e\u0441\u0442\u044c tail Holmes SMALL AnalogSides colonial"
+    }
+  ]
+}
